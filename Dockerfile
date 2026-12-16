@@ -20,7 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Создание необходимых директорий
-RUN mkdir -p app/models static templates
+RUN mkdir -p app/models data static templates
 
 # Настройка пользователя для безопасности
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
@@ -30,4 +30,4 @@ USER appuser
 EXPOSE 5000
 
 # Команда запуска с gunicorn для production
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "4", "--threads", "2", "run:app"]
+CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 2 --timeout 120 'run:create_app()'"]

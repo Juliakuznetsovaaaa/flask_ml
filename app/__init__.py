@@ -28,11 +28,24 @@ class Config:
     ENV = os.getenv('FLASK_ENV', 'production')
     DEBUG = os.getenv('FLASK_DEBUG', '0') == '1' or ENV == 'development'
     TESTING = ENV == 'test'
+
+    # Ограничиваем размер тела запроса. Для JSON-загрузки изображение
+    # передаётся в base64 и занимает примерно на треть больше места,
+    # поэтому лимит тела запроса немного выше лимита бинарного файла.
+    MAX_UPLOAD_BYTES = int(os.getenv('MAX_UPLOAD_BYTES', str(8 * 1024 * 1024)))
+    MAX_CONTENT_LENGTH = int(
+        os.getenv('MAX_CONTENT_LENGTH', str(MAX_UPLOAD_BYTES * 4 // 3 + 1024))
+    )
     
     # Секретный ключ
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
 
 app.config.from_object(Config)
+
+# Подключаем Prometheus до регистрации маршрутов приложения.
+from app.monitoring import register_metrics
+
+register_metrics(app)
 
 # Импортируем routes после создания app чтобы избежать circular imports
 from app import routes

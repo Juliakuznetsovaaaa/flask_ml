@@ -1,176 +1,250 @@
-from flask import request, jsonify, render_template
-# УБЕРИТЕ старые импорты tensorflow и добавьте эти:
+import base64
+import binascii
+import io
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Optional
+
+from flask import jsonify, render_template, request
+from flask.wrappers import Response
+from PIL import Image, ImageFile, UnidentifiedImageError
+from werkzeug.exceptions import RequestEntityTooLarge
+
 import tensorflow as tf
 import numpy as np
-from PIL import Image
-import io
-import base64
-import logging
+
 from app import app
+from app.database import init_db, list_predictions, save_prediction
+from app.monitoring import record_prediction, set_model_loaded
 
 logger = logging.getLogger(__name__)
 
-# Глобальная переменная для модели
+# Разрешаем безопасную загрузку недокачанных потоков только после того,
+# как Pillow проверит фактический формат файла.
+ImageFile.LOAD_TRUNCATED_IMAGES = False
+
+MODEL_PATH = Path(__file__).resolve().parent / 'models' / 'classification_model.h5'
+ALLOWED_FORMATS = {'JPEG', 'PNG', 'TIFF'}
+MAX_UPLOAD_BYTES = app.config['MAX_UPLOAD_BYTES']
+CLASS_LABELS = ['Есть дифференцировка', 'Нет дифференцировки']
+
+init_db()
+
+# Глобальная переменная модели. Модель загружается один раз при старте.
 model = None
 
+
+class ImageRequestError(Exception):
+    """Ошибка входных данных, которую можно безопасно показать клиенту."""
+
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+
+
+def error_response(message: str, status_code: int) -> tuple[Response, int]:
+    """Возвращает единый формат ошибки API."""
+    return jsonify({'success': False, 'error': message}), status_code
+
+
 def load_model():
-    """Загрузка модели .h5"""
+    """Загружает модель классификации из каталога приложения."""
     global model
     try:
-        # Используем tf.keras вместо отдельных импортов
-        model = tf.keras.models.load_model(
-            'app/models/classification_model.h5',
-            custom_objects=None,
-            compile=False
-        )
-        logger.info("✅ Модель загружена успешно")
-       
-        # Компилируем модель для предсказаний
-        model.compile(optimizer='adam', loss='categorical_crossentropy', metrics=['accuracy']) 
+        if not MODEL_PATH.exists():
+            raise FileNotFoundError(f'Файл модели не найден: {MODEL_PATH}')
+
+        model = tf.keras.models.load_model(str(MODEL_PATH), compile=False)
+        set_model_loaded(True)
+        logger.info('Модель загружена: %s', MODEL_PATH)
     except Exception as e:
-        logger.error(f"❌ Ошибка загрузки модели: {e}")
+        set_model_loaded(False)
+        logger.exception('Ошибка загрузки модели')
         raise e
+
 
 def preprocess_image(image):
-    """Предобработка изображения для модели (299x299) с поддержкой TIFF"""
+    """Приводит изображение к RGB и размеру, который ожидает модель."""
     try:
-        logger.info(f"📥 Начало предобработки. Размер: {image.size}, режим: {image.mode}")
-       
-        # Всегда изменяем размер до 299x299
-        image = image.resize((299, 299), Image.Resampling.LANCZOS)
-        image_array = np.array(image, dtype=np.float32) / 255.0
-       
-        logger.info(f"📊 Размер массива после resize: {image_array.shape}")
-       
-        # Обработка разных форматов изображений
-        if len(image_array.shape) == 2:
-            # Grayscale -> RGB
-            image_array = np.stack([image_array] * 3, axis=-1)
-            logger.info("🔄 Конвертировано из Grayscale в RGB")
-        elif image_array.shape[2] == 4:
-            # RGBA -> RGB
-            image_array = image_array[:, :, :3]
-            logger.info("🔄 Конвертировано из RGBA в RGB")
-        elif image_array.shape[2] == 1:
-            # Single channel -> RGB
-            image_array = np.stack([image_array.squeeze()] * 3, axis=-1)
-            logger.info("🔄 Конвертировано из single channel в RGB")
-       
-        # Финальная проверка размера
-        if image_array.shape != (299, 299, 3):
-            logger.warning(f"⚠️  Неправильный размер: {image_array.shape}. Принудительно изменяем на (299, 299, 3)")
-            # Создаем новое изображение с правильным размером
-            temp_img = Image.fromarray((image_array * 255).astype(np.uint8))
-            temp_img = temp_img.resize((299, 299), Image.Resampling.LANCZOS)
-            image_array = np.array(temp_img, dtype=np.float32) / 255.0
-       
-        # Добавляем batch dimension
-        image_array = np.expand_dims(image_array, axis=0)
-       
-        logger.info(f"✅ Предобработка завершена. Финальный размер: {image_array.shape}")
-        return image_array
-       
+        rgb_image = image.convert('RGB').resize((299, 299), Image.Resampling.LANCZOS)
+        image_array = np.asarray(rgb_image, dtype=np.float32) / 255.0
+        return np.expand_dims(image_array, axis=0)
     except Exception as e:
-        logger.error(f"❌ Ошибка в preprocess_image: {e}")
-        raise e
+        logger.exception('Ошибка предобработки изображения')
+        raise ImageRequestError('Не удалось подготовить изображение к анализу') from e
 
-def convert_tiff_to_jpeg(image_bytes):
-    """Конвертирует TIFF в JPEG"""
+
+def _read_base64_image(value: str) -> bytes:
+    """Декодирует data URL или обычную base64-строку с ограничением размера."""
+    if not isinstance(value, str) or not value.strip():
+        raise ImageRequestError('Поле image должно содержать изображение в base64')
+
+    image_data = value.strip()
+    if image_data.startswith('data:'):
+        try:
+            header, image_data = image_data.split(',', 1)
+        except ValueError as exc:
+            raise ImageRequestError('Некорректный формат data URL изображения') from exc
+        if ';base64' not in header.lower():
+            raise ImageRequestError('Изображение должно передаваться в формате base64')
+
+    # Пробелы и переносы строк не несут данных и иногда появляются при
+    # копировании base64 из внешних инструментов.
+    image_data = ''.join(image_data.split())
     try:
-        # Открываем TIFF изображение
-        image = Image.open(io.BytesIO(image_bytes))
-       
-        # Конвертируем в RGB если нужно
-        if image.mode != 'RGB':
-            image = image.convert('RGB')
-       
-        # Конвертируем в JPEG
-        jpeg_buffer = io.BytesIO()
-        image.save(jpeg_buffer, format='JPEG', quality=95)
-        jpeg_buffer.seek(0)
-       
-        logger.info("✅ TIFF успешно конвертирован в JPEG")
-        return jpeg_buffer.getvalue()
-   
-    except Exception as e:
-        logger.error(f"❌ Ошибка конвертации TIFF в JPEG: {e}")
-        raise e
+        raw = base64.b64decode(image_data, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ImageRequestError('Поле image содержит некорректные данные base64') from exc
+
+    if not raw:
+        raise ImageRequestError('Передано пустое изображение')
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise ImageRequestError(
+            f'Размер изображения превышает допустимый лимит {MAX_UPLOAD_BYTES // (1024 * 1024)} МБ',
+            413,
+        )
+    return raw
+
+
+def _read_uploaded_image() -> tuple[bytes, Optional[str]]:
+    """Читает изображение из multipart/form-data или JSON base64."""
+    if request.files:
+        uploaded_file = request.files.get('image') or request.files.get('file')
+        if uploaded_file is None or not uploaded_file.filename:
+            raise ImageRequestError('В запросе не найден файл в поле image')
+
+        raw = uploaded_file.stream.read(MAX_UPLOAD_BYTES + 1)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise ImageRequestError(
+                f'Размер изображения превышает допустимый лимит {MAX_UPLOAD_BYTES // (1024 * 1024)} МБ',
+                413,
+            )
+        return raw, uploaded_file.filename
+
+    if request.is_json:
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            raise ImageRequestError('Тело JSON-запроса должно быть объектом с полем image')
+        if 'image' not in data:
+            raise ImageRequestError('Не передано обязательное поле image')
+        filename = data.get('filename') if isinstance(data.get('filename'), str) else None
+        return _read_base64_image(data['image']), filename
+
+    raise ImageRequestError(
+        'Используйте JSON с полем image или multipart/form-data с полем image'
+    )
+
+
+def expected_class_from_filename(filename: Optional[str]) -> Optional[str]:
+    """Определяет эталон по токену od или ctrl в имени файла."""
+    if not filename:
+        return None
+
+    normalized = filename.lower()
+    if re.search(r'(?<![a-zа-я])od(?![a-zа-я])', normalized):
+        return CLASS_LABELS[0]
+    if re.search(r'(?<![a-zа-я])ctrl(?![a-zа-я])', normalized):
+        return CLASS_LABELS[1]
+    return None
+
+
+def _open_and_validate_image(raw: bytes) -> tuple[Image.Image, str]:
+    """Проверяет сигнатуру и читаемость изображения средствами Pillow."""
+    try:
+        with Image.open(io.BytesIO(raw)) as probe:
+            image_format = (probe.format or '').upper()
+            if image_format not in ALLOWED_FORMATS:
+                allowed = ', '.join(sorted(ALLOWED_FORMATS))
+                raise ImageRequestError(
+                    f'Неподдерживаемый формат изображения. Разрешены: {allowed}',
+                    415,
+                )
+            probe.verify()
+
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+        return image.convert('RGB'), image_format
+    except ImageRequestError:
+        raise
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise ImageRequestError(
+            'Файл не является корректным изображением JPEG, PNG или TIFF'
+        ) from exc
+
 
 @app.route('/predict', methods=['POST'])
 def predict():
+    started_at = time.perf_counter()
     try:
+        image_bytes, filename = _read_uploaded_image()
+        image, image_format = _open_and_validate_image(image_bytes)
+
         if model is None:
-            return jsonify({'success': False, 'error': 'Модель не загружена'}), 500
-           
-        data = request.get_json()
-        if not data or 'image' not in data:
-            return jsonify({'success': False, 'error': 'No image data provided'}), 400
-       
-        logger.info("📨 Получен запрос на предсказание...")
-           
-        # Извлекаем base64 данные
-        image_data = data['image']
-        if ',' in image_data:
-            image_data = image_data.split(',')[1]
-       
-        image_bytes = base64.b64decode(image_data)
-       
-        # Определяем формат по сигнатурам файлов
-        is_tiff = image_bytes.startswith(b'II*\x00') or image_bytes.startswith(b'MM\x00*')
-       
-        if is_tiff:
-            logger.info("🔍 Обнаружен TIFF формат, конвертируем в JPEG...")
-            # Конвертируем TIFF в JPEG
-            image_bytes = convert_tiff_to_jpeg(image_bytes)
-            file_format = 'TIFF (converted to JPEG)'
-        else:
-            file_format = 'JPEG/PNG'
-       
-        # Открываем изображение с помощью PIL
-        image = Image.open(io.BytesIO(image_bytes))
-       
-        logger.info(f"📐 Исходный размер: {image.size}, режим: {image.mode}, формат: {file_format}")
-       
-        # Конвертируем в RGB если нужно
-        if image.mode != 'RGB':
-            original_mode = image.mode
-            image = image.convert('RGB')
-            logger.info(f"🔄 Конвертирован из {original_mode} в RGB")
-       
-        # Предобработка для модели
+            return error_response('Модель ещё не загружена. Повторите запрос позже', 503)
+
         processed_image = preprocess_image(image)
-       
-        logger.info(f"🔮 Выполняем предсказание...")
-       
-        # Предсказание
         prediction = model.predict(processed_image, verbose=0)
-        results = prediction.tolist()[0]
-       
-        logger.info(f"✅ Предсказание завершено. Результаты: {results}")
-       
-        # Конвертируем оригинальное изображение в base64 для отображения
+        results = [float(value) for value in prediction.tolist()[0]]
+        predicted_class_index = int(np.argmax(results))
+        predicted_class = (
+            CLASS_LABELS[predicted_class_index]
+            if predicted_class_index < len(CLASS_LABELS)
+            else f'Класс {predicted_class_index}'
+        )
+        confidence = results[predicted_class_index]
+        expected_class = expected_class_from_filename(filename)
+        is_correct = (
+            expected_class is not None and predicted_class == expected_class
+            if expected_class is not None
+            else None
+        )
+        processing_time_ms = round((time.perf_counter() - started_at) * 1000, 3)
+
+        history_id = save_prediction(
+            filename=filename,
+            image_format=image_format,
+            predictions=results,
+            predicted_class_index=predicted_class_index,
+            predicted_class=predicted_class,
+            confidence=confidence,
+            processing_time_ms=processing_time_ms,
+            expected_class=expected_class,
+            is_correct=is_correct,
+        )
+        record_prediction(image_format, predicted_class)
+
         buffered_original = io.BytesIO()
         image.save(buffered_original, format='JPEG', quality=95)
-        original_base64 = base64.b64encode(buffered_original.getvalue()).decode('utf-8')
-        original_image_data = f"data:image/jpeg;base64,{original_base64}"
-       
+        original_image_data = (
+            'data:image/jpeg;base64,'
+            + base64.b64encode(buffered_original.getvalue()).decode('ascii')
+        )
+
         response_data = {
             'success': True,
             'predictions': results,
-            'processed_shape': processed_image.shape,
-            'original_image': original_image_data
+            'processed_shape': list(processed_image.shape),
+            'original_image': original_image_data,
+            'image_format': image_format,
+            'predicted_class_index': predicted_class_index,
+            'predicted_class': predicted_class,
+            'confidence': confidence,
+            'processing_time_ms': processing_time_ms,
+            'history_id': history_id,
+            'expected_class': expected_class,
+            'is_correct': is_correct,
         }
-       
+        if filename:
+            response_data['filename'] = filename
         return jsonify(response_data)
-       
-    except Exception as e:
-        logger.error(f"❌ Error in prediction: {e}")
-        import traceback
-        logger.error(traceback.format_exc())
-        return jsonify({
-            'success': False,
-            'error': str(e)
-        }), 500
+    except ImageRequestError as exc:
+        return error_response(exc.message, exc.status_code)
+    except Exception:
+        logger.exception('Ошибка при выполнении предсказания')
+        return error_response('Внутренняя ошибка при обработке изображения', 500)
 
 @app.route('/')
 def index():
@@ -178,20 +252,50 @@ def index():
 
 @app.route('/health')
 def health():
-    """Проверка статуса API"""
+    """Проверка доступности API и состояния ML-модели."""
     model_info = {}
     if model is not None:
         try:
-            # Получаем информацию о входных данных модели
             if hasattr(model, 'input_shape'):
-                model_info['input_shape'] = model.input_shape
+                model_info['input_shape'] = list(model.input_shape)
             if hasattr(model, 'layers'):
                 model_info['layers'] = len(model.layers)
         except Exception as e:
-            model_info['error'] = str(e)
-   
+            logger.warning('Не удалось прочитать сведения о модели: %s', e)
+
     return jsonify({
         'status': 'healthy',
         'model_loaded': model is not None,
-        'model_info': model_info
+        'model_info': model_info,
+        'accepted_formats': sorted(ALLOWED_FORMATS),
+        'max_upload_bytes': MAX_UPLOAD_BYTES,
     })
+
+
+@app.route('/history', methods=['GET'])
+def history():
+    """Возвращает последние результаты классификации из SQLite."""
+    raw_limit = request.args.get('limit', '20')
+    try:
+        limit = int(raw_limit)
+    except ValueError:
+        return error_response('Параметр limit должен быть целым числом', 400)
+
+    if limit < 1 or limit > 100:
+        return error_response('Параметр limit должен быть в диапазоне от 1 до 100', 400)
+
+    try:
+        items = list_predictions(limit)
+        return jsonify({'success': True, 'count': len(items), 'items': items})
+    except Exception:
+        logger.exception('Ошибка чтения истории предсказаний')
+        return error_response('Не удалось получить историю предсказаний', 500)
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def handle_request_entity_too_large(_error):
+    """Единый ответ, если ограничение Flask превышено до обработки route."""
+    return error_response(
+        f'Размер запроса превышает допустимый лимит {MAX_UPLOAD_BYTES // (1024 * 1024)} МБ',
+        413,
+    )

@@ -1,0 +1,20 @@
+{
+  "items": [
+    {"file": "dataset_1_pat_p17_7_day_od_10x_5.tif", "label": "P17 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_1_pat_p17_7_day_od_10x_6.tif", "label": "P17 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_1_pat_p17_96h_3_day_OD_40x_1_DAPI.tif", "label": "P17 · 96 часов · OD · 40×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_1_pat_p17_96h_3_day_OD_40x_1__DAPI.tif", "label": "P17 · 96 часов · OD · 40×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_1_pat_p17_96h_3_day_OD_40x_4_DAPI.tif", "label": "P17 · 96 часов · OD · 40×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_1_pat_p30_7_day_ctrl_10x_2.tif", "label": "P30 · 7 дней · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_1_pat_p30_7_day_ctrl_10x_4.tif", "label": "P30 · 7 дней · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_7_pat_p30_7_day_ctrl_10x_1.tif", "label": "P30 · 7 дней · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_7_pat_p30_7_day_ctrl_10x_1_colony_177.tiff", "label": "P30 · колония · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_7_pat_p30_7_day_ctrl_10x_2.tif", "label": "P30 · 7 дней · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_7_pat_p30_7_day_ctrl_10x_3.tif", "label": "P30 · 7 дней · CTRL · 10×", "expected_class": "Нет дифференцировки"},
+    {"file": "dataset_7_pat_p30_7_day_od_10x_1.tif", "label": "P30 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_7_pat_p30_7_day_od_10x_1_(1).tif", "label": "P30 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_7_pat_p30_7_day_od_10x_2.tif", "label": "P30 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_7_pat_p30_7_day_od_10x_3.tif", "label": "P30 · 7 дней · OD · 10×", "expected_class": "Есть дифференцировка"},
+    {"file": "dataset_7_pat_p30_7_day_od_40x_2.tif", "label": "P30 · 7 дней · OD · 40×", "expected_class": "Есть дифференцировка"}
+  ]
+}

@@ -2,11 +2,39 @@ services:
   web:
     build: .
     ports:
-      - "5000:5000"
+      - "${WEB_PORT:-5000}:5000"
     volumes:
       - ./app/models:/app/app/models
+      - ./data:/app/data
       - ./static:/app/static
       - ./templates:/app/templates
     environment:
       - FLASK_ENV=development
       - PYTHONUNBUFFERED=1
+      - DATABASE_PATH=/app/data/predictions.db
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - web
+
+  grafana:
+    image: grafana/grafana:11.1.4
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  grafana_data:

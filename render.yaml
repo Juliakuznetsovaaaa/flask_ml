@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: flask-ml-osteodetect
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /health
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: MAX_UPLOAD_BYTES
+        value: '8388608'
+      - key: DATABASE_PATH
+        value: /tmp/predictions.db

@@ -81,11 +81,11 @@ class TestAPIEndpointsFixed(unittest.TestCase):
             content_type='application/json'
         )
         
-        # Сервер возвращает 500 при ошибке парсинга JSON
-        self.assertEqual(response.status_code, 500)
+        # Некорректный JSON должен возвращаться как ошибка клиента.
+        self.assertEqual(response.status_code, 400)
         
         # Проверяем, что в ответе есть информация об ошибке
-        if response.status_code == 500:
+        if response.status_code == 400:
             response_data = json.loads(response.data)
             self.assertFalse(response_data.get('success', True))
     
@@ -147,6 +147,24 @@ class TestAPIEndpointsFixed(unittest.TestCase):
         
         # Может вернуть 404 если файла нет, но важно что статика обслуживается
         self.assertIn(response.status_code, [200, 404])
+
+    def test_history_endpoint(self):
+        """Тест чтения истории предсказаний из SQLite."""
+        response = self.app.get('/history?limit=10')
+
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.data)
+        self.assertTrue(data['success'])
+        self.assertIn('count', data)
+        self.assertIn('items', data)
+
+    def test_history_endpoint_invalid_limit(self):
+        """Неверный limit должен возвращаться как ошибка клиента."""
+        response = self.app.get('/history?limit=abc')
+
+        self.assertEqual(response.status_code, 400)
+        data = json.loads(response.data)
+        self.assertFalse(data['success'])
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,7 +3,7 @@ import os
 import sys
 import logging
 from app import app
-from app.routes import load_model
+from app import routes
 
 # Настройка логирования
 logging.basicConfig(
@@ -13,16 +13,21 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+
+def create_app():
+    """Фабрика приложения для Gunicorn и облачного запуска."""
+    if routes.model is None:
+        routes.load_model()
+    return app
+
+
 def main():
     """Запуск приложения"""
     
     env = os.getenv('FLASK_ENV', 'development')
     
     try:
-        # Загружаем модель
-        logger.info("🚀 Загружаем ML модель...")
-        load_model()
-        logger.info("✅ Модель загружена успешно")
+        application = create_app()
         
         if env == 'production':
             # Production режим - используем gunicorn
@@ -52,11 +57,11 @@ def main():
                 'loglevel': 'info'
             }
             
-            FlaskApplication(app, options).run()
+            FlaskApplication(application, options).run()
         else:
             # Development режим
             logger.info("🔧 Запуск в development режиме")
-            app.run(
+            application.run(
                 host='0.0.0.0',
                 port=5000,
                 debug=True,

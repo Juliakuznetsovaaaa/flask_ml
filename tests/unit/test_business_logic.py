@@ -4,6 +4,7 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
 from app import app
+from app.routes import expected_class_from_filename
 
 class TestBusinessLogic(unittest.TestCase):
     """Тесты бизнес-логики Flask приложения"""
@@ -27,10 +28,10 @@ class TestBusinessLogic(unittest.TestCase):
     def test_url_rules(self):
         """Тест наличия всех endpoints"""
         rules = [str(rule) for rule in app.url_map.iter_rules()]
-        expected_rules = ['/static/<path:filename>', '/', '/health', '/predict']
+        expected_rules = ['/static/<path:filename>', '/', '/health', '/predict', '/history']
         
         # Проверяем только основные endpoints
-        main_endpoints = ['/', '/health', '/predict']
+        main_endpoints = ['/', '/health', '/predict', '/history']
         for expected_rule in main_endpoints:
             with self.subTest(rule=expected_rule):
                 self.assertIn(expected_rule, rules)
@@ -77,6 +78,17 @@ class TestBusinessLogic(unittest.TestCase):
         self.assertIsNotNone(app.template_folder)
         self.assertTrue(os.path.exists(app.template_folder) or 
                        os.path.exists(os.path.join('..', app.template_folder)))
+
+    def test_expected_class_from_filename(self):
+        self.assertEqual(
+            expected_class_from_filename('sample_od_40x.tif'),
+            'Есть дифференцировка',
+        )
+        self.assertEqual(
+            expected_class_from_filename('sample_ctrl_10x.tif'),
+            'Нет дифференцировки',
+        )
+        self.assertIsNone(expected_class_from_filename('sample_without_label.tif'))
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,76 +1,105 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="ru">
 <head>
-    <meta charset="UTF-8" />
-    <title>Grid</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-     <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='style.css') }}"/>
-
-
-
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Анализ клеточных колоний</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-    <main>
-        <div class="title">
-            <h1>Выявление остеогенной дифференцировки</h1>
-            <h2>В клеточных колониях на основе F-актина</h2>
-        </div>
-        <div class="info-block">
-            <div class="upload-block" id="uploadBlock">
-                <img class="upload-icon" src="../static/upload_icon.svg">
-                <p class="upload-title">Загрузите изображение</p>
-                <p class="upload-subtitle">Выберите файл</p>
-             <input type="file" id="fileInput" accept="image/*" style="display: none"/>
+    <main class="page-shell">
+        <header class="page-header">
+            <div class="eyebrow">ML ANALYSIS SERVICE</div>
+            <h1>Анализ изображений<br>клеточных колоний</h1>
+            <p class="lead">Определение остеогенной дифференцировки на основе изображения F-актина.</p>
+            <div id="healthStatus" class="status status-pending" role="status">
+                <span class="status-dot"></span>
+                <span id="healthStatusText">Проверяем доступность сервиса…</span>
             </div>
-            <div class="answer-block">
-                <img class="answer-img" id="answer-img">
-                <p class="answer-text" id="answer-text"></p>
-                <p class="answer-accuracy" id="answer-accuracy"></p>
+        </header>
+
+        <section class="workspace" aria-label="Анализ изображения">
+            <div class="panel upload-panel">
+                <div class="upload-block" id="uploadBlock" role="button" tabindex="0" aria-controls="fileInput" aria-label="Выбрать изображение">
+                    <img class="upload-icon" src="{{ url_for('static', filename='upload_icon.svg') }}" alt="">
+                    <h2>Загрузите изображение</h2>
+                    <p>Перетащите файл сюда или выберите его на компьютере</p>
+                    <span class="format-hint">JPEG · PNG · TIFF · до 8 МБ</span>
+                    <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.tif,.tiff,image/jpeg,image/png,image/tiff" hidden>
+                </div>
+                <div id="selectedFile" class="selected-file" hidden></div>
+                <div class="sample-section">
+                    <div class="sample-heading">Или выберите пример</div>
+                    <div class="sample-list" id="sampleList">
+                        <span class="sample-loading">Загружаем список примеров…</span>
+                    </div>
+                </div>
             </div>
-        </div>
-        <div class="loading-overlay" id="loadingOverlay">
-        <div class="loading-spinner">
+
+            <div class="panel answer-block" id="answerBlock" hidden>
+                <div class="panel-heading">
+                    <div>
+                        <span class="section-kicker">Результат анализа</span>
+                        <h2>Предсказание модели</h2>
+                    </div>
+                    <span class="result-chip" id="resultFormat">—</span>
+                </div>
+                <div class="result-content">
+                    <img class="answer-img" id="answer-img" alt="Обработанное изображение">
+                    <div class="result-summary">
+                        <p class="answer-text" id="answer-text">—</p>
+                        <p class="answer-accuracy" id="answer-accuracy">Вероятность: —</p>
+                    </div>
+                </div>
+                <dl class="result-meta">
+                    <div><dt>Файл</dt><dd id="resultFilename">—</dd></div>
+                    <div><dt>Время обработки</dt><dd id="resultTime">—</dd></div>
+                    <div><dt>ID записи</dt><dd id="resultHistoryId">—</dd></div>
+                    <div><dt>Эталон</dt><dd id="resultExpected">—</dd></div>
+                </dl>
+                <div class="verification verification-unknown" id="verificationStatus">Эталон не указан</div>
+            </div>
+        </section>
+
+        <div id="message" class="message" role="alert" hidden></div>
+
+        <section class="history-section" aria-label="История распознаваний">
+            <div class="section-heading">
+                <div>
+                    <span class="section-kicker">SQLite</span>
+                    <h2>История распознаваний</h2>
+                </div>
+                <button class="secondary-button" id="refreshHistory" type="button">Обновить</button>
+            </div>
+            <div class="history-table-wrap">
+                <table class="history-table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Файл</th>
+                            <th>Формат</th>
+                            <th>Результат</th>
+                            <th>Эталон</th>
+                            <th>Проверка</th>
+                            <th>Вероятность</th>
+                            <th>Время</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody"></tbody>
+                </table>
+                <p class="empty-history" id="emptyHistory">История пока пуста.</p>
+            </div>
+        </section>
+    </main>
+
+    <div class="loading-overlay" id="loadingOverlay" aria-hidden="true">
+        <div class="loading-card" role="status" aria-live="polite">
             <div class="spinner"></div>
-            <p>Обрабатываем изображение...</p>
-            <p style="font-size: 14px; color: #666;">Пожалуйста, подождите</p>
+            <p>Обрабатываем изображение…</p>
+            <span>Это может занять несколько секунд</span>
         </div>
     </div>
-    </main>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.18.0/dist/tf.min.js"></script>     
-<script src="{{ url_for('static', filename='script.js') }}"></script>
-     <script>
-        // Функция для проверки видимости answer-block
-       function checkAnswerBlockVisibility() {
-            const answerBlock = document.querySelector('.answer-block');
-            const uploadBlock = document.querySelector('.upload-block');
-            
-            // Используем getComputedStyle для чтения фактических стилей
-            const computedStyle = window.getComputedStyle(answerBlock);
-            
-            if (computedStyle.visibility === 'hidden') {
-                uploadBlock.classList.add('is-centered-absolute');
-            } else {
-                uploadBlock.classList.remove('is-centered-absolute');
-            }
-        }
 
-        // Наблюдатель за изменениями computed стилей
-        const observer = new MutationObserver(function(mutations) {
-            checkAnswerBlockVisibility();
-        });
-
-        document.addEventListener('DOMContentLoaded', function() {
-            const answerBlock = document.querySelector('.answer-block');
-            
-            // Начальная проверка
-            checkAnswerBlockVisibility();
-            
-            // Запуск наблюдателя
-            observer.observe(answerBlock, {
-                attributes: true,
-                attributeFilter: ['style', 'class'] // отслеживаем изменения стилей и классов
-            });
-        });
-    </script>
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
 </body>
 </html>

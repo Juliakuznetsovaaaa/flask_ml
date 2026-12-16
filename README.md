@@ -103,3 +103,36 @@ GET / - Главная страница с интерфейсом
 GET /health - Проверка статуса приложения
 
 POST /predict - Классификация изображения (JSON с base64)
+
+## SQLite и мониторинг
+
+История предсказаний сохраняется в SQLite в файле `data/predictions.db`.
+
+```text
+GET /history?limit=20
+GET /metrics
+```
+
+Для запуска всех сервисов на свободном порту:
+
+```bash
+WEB_PORT=5001 docker compose up --build
+```
+
+После запуска доступны:
+
+- приложение: `http://localhost:5001`;
+- Prometheus: `http://localhost:9090`;
+- Grafana: `http://localhost:3000`;
+- учётные данные Grafana по умолчанию: `admin` / `admin`.
+
+## Публикация в Render
+
+Проект содержит `render.yaml` для запуска Docker web service. После загрузки
+репозитория в GitHub в Render нужно выбрать New → Blueprint и указать этот
+репозиторий. Render соберёт Dockerfile, проверит `/health` и выдаст публичный
+HTTPS-адрес приложения.
+
+На бесплатном плане SQLite хранится во временной файловой системе и может
+очищаться после перезапуска. Для постоянного хранения истории нужен persistent
+disk или внешняя база данных.
