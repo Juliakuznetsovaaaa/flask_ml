@@ -16,7 +16,6 @@ README.md
 .vscode/
 .idea/
 *.md
-test*
 .gitlab-ci.yml
 .github/
 .dockerignore
