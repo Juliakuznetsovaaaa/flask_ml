@@ -13,6 +13,20 @@ services:
       - PYTHONUNBUFFERED=1
       - DATABASE_PATH=/app/data/predictions.db
 
+  tests:
+    build: .
+    profiles: ["tests"]
+    command: >-
+      python -m pytest tests/unit tests/api/test_prediction_cache.py
+      tests/test_endpoints.py -v --cov=app --cov-report=term-missing
+    environment:
+      - FLASK_ENV=test
+      - PYTHONUNBUFFERED=1
+      - DATABASE_PATH=/tmp/test-predictions.db
+    volumes:
+      - ./app/models:/app/app/models:ro
+      - ./tests:/app/tests:ro
+
   prometheus:
     image: prom/prometheus:v2.53.0
     ports:
