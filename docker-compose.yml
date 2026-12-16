@@ -27,6 +27,19 @@ services:
       - ./app/models:/app/app/models:ro
       - ./tests:/app/tests:ro
 
+  test-dashboard:
+    build: .
+    ports:
+      - "${TEST_DASHBOARD_PORT:-5001}:5001"
+    command: >-
+      sh -c "gunicorn --bind 0.0.0.0:5001 --workers 1 --threads 2
+      --timeout 360 'test_dashboard:app'"
+    environment:
+      - FLASK_ENV=test
+      - PYTHONUNBUFFERED=1
+      - DATABASE_PATH=/tmp/test-dashboard.db
+      - TEST_TIMEOUT_SECONDS=300
+
   prometheus:
     image: prom/prometheus:v2.53.0
     ports:

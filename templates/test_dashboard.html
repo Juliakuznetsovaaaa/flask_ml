@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Test Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='test_dashboard.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="page-header">
+            <div class="eyebrow">FLASK ML · QUALITY CONTROL</div>
+            <h1>Проверка проекта</h1>
+            <p class="lead">Отдельный сервис для запуска автоматических тестов и просмотра результата.</p>
+            <div class="actions">
+                <button id="runTests" class="primary-button" type="button">Запустить тесты</button>
+                <a class="secondary-button" href="/" target="_blank" rel="noopener">Открыть приложение</a>
+            </div>
+        </header>
+
+        <section class="summary" aria-label="Результат тестов">
+            <article class="card">
+                <span class="card-label">Статус</span>
+                <strong id="testStatus" class="status status-neutral">Ещё не запускались</strong>
+            </article>
+            <article class="card">
+                <span class="card-label">Время выполнения</span>
+                <strong id="testDuration">—</strong>
+            </article>
+            <article class="card">
+                <span class="card-label">Код завершения</span>
+                <strong id="testExitCode">—</strong>
+            </article>
+        </section>
+
+        <section class="output-card">
+            <div class="section-heading">
+                <div>
+                    <span class="eyebrow">PYTEST OUTPUT</span>
+                    <h2>Результат выполнения</h2>
+                </div>
+                <span id="lastRun" class="last-run">Запусков пока не было</span>
+            </div>
+            <pre id="testOutput">Тесты ещё не запускались.</pre>
+        </section>
+    </main>
+    <script src="{{ url_for('static', filename='test_dashboard.js') }}"></script>
+</body>
+</html>
