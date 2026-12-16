@@ -17,7 +17,9 @@
                 <span id="healthStatusText">Проверяем доступность сервиса…</span>
             </div>
             <div class="page-links">
-                <a class="secondary-button" href="{{ url_for('database_page') }}">Открыть историю базы данных</a>
+                <a class="secondary-button" href="{{ url_for('database_page') }}">История базы данных</a>
+                <a class="secondary-button" href="{{ request.scheme }}://{{ request.host.split(':')[0] }}:5001" target="_blank" rel="noopener">Тесты</a>
+                <a class="secondary-button" href="{{ request.scheme }}://{{ request.host.split(':')[0] }}:3000" target="_blank" rel="noopener">Grafana</a>
             </div>
         </header>
 
