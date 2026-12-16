@@ -5,6 +5,7 @@ const elements = {
     exitCode: document.getElementById('testExitCode'),
     output: document.getElementById('testOutput'),
     lastRun: document.getElementById('lastRun'),
+    suiteGrid: document.getElementById('suiteGrid'),
 };
 
 function formatDate(value) {
@@ -31,6 +32,48 @@ function renderResult(result) {
     elements.lastRun.textContent = result.finished_at
         ? `Последний запуск: ${formatDate(result.finished_at)}`
         : 'Запусков пока не было';
+    renderSuites(result.suites || []);
+}
+
+function renderSuites(suites) {
+    elements.suiteGrid.replaceChildren();
+    const labels = {
+        not_started: 'Не запускался',
+        running: 'Выполняется',
+        passed: 'Пройден',
+        failed: 'Есть ошибки',
+        error: 'Ошибка запуска',
+    };
+
+    suites.forEach((suite) => {
+        const card = document.createElement('article');
+        card.className = 'suite-card';
+
+        const heading = document.createElement('div');
+        heading.className = 'suite-heading';
+        const title = document.createElement('h3');
+        title.textContent = suite.title;
+        const status = document.createElement('span');
+        status.className = `suite-status suite-status-${suite.status || 'not_started'}`;
+        status.textContent = labels[suite.status] || suite.status || '—';
+        heading.append(title, status);
+
+        const description = document.createElement('p');
+        description.className = 'suite-description';
+        description.textContent = suite.description;
+
+        const metrics = document.createElement('div');
+        metrics.className = 'suite-metrics';
+        metrics.innerHTML = `
+            <span>Всего: <strong>${suite.total ?? '—'}</strong></span>
+            <span>Пройдено: <strong>${suite.passed_count ?? '—'}</strong></span>
+            <span>Ошибки: <strong>${suite.failed ?? '—'}</strong></span>
+            <span>Время: <strong>${suite.duration_seconds == null ? '—' : `${suite.duration_seconds} с`}</strong></span>
+        `;
+
+        card.append(heading, description, metrics);
+        elements.suiteGrid.appendChild(card);
+    });
 }
 
 async function loadStatus() {
