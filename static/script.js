@@ -52,7 +52,8 @@ async function checkAPIHealth() {
         } else {
             updateHealthStatus('warning', 'API доступно, модель ещё загружается');
         }
-        return isModelLoaded;
+        // API может обслужить кэшированный результат даже до загрузки модели.
+        return true;
     } catch (error) {
         isModelLoaded = false;
         updateHealthStatus('error', 'Сервис недоступен');
@@ -211,8 +212,8 @@ async function handleFile(file) {
         setMessage(`Размер файла превышает лимит ${Math.round(maxUploadBytes / 1024 / 1024)} МБ.`);
         return;
     }
-    if (!isModelLoaded && !(await checkAPIHealth())) {
-        setMessage('Сервис недоступен или ML-модель ещё не готова. Повторите попытку позже.');
+    if (!(await checkAPIHealth())) {
+        setMessage('Сервис недоступен. Повторите попытку позже.');
         return;
     }
 
@@ -221,7 +222,12 @@ async function handleFile(file) {
         const result = await processImage(file);
         displayResults(result, file);
         await loadHistory();
-        setMessage('Изображение успешно обработано.', 'success');
+        setMessage(
+            result.cached
+                ? 'Результат взят из базы данных: файл с таким именем уже проверялся.'
+                : 'Изображение успешно обработано моделью.',
+            'success',
+        );
     } catch (error) {
         setMessage(error.message || 'Не удалось обработать изображение.');
     } finally {

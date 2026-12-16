@@ -16,7 +16,7 @@ import tensorflow as tf
 import numpy as np
 
 from app import app
-from app.database import init_db, list_predictions, save_prediction
+from app.database import find_prediction_by_filename, init_db, list_predictions, save_prediction
 from app.monitoring import record_prediction, set_model_loaded
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ MODEL_PATH = Path(__file__).resolve().parent / 'models' / 'classification_model.
 ALLOWED_FORMATS = {'JPEG', 'PNG', 'TIFF'}
 MAX_UPLOAD_BYTES = app.config['MAX_UPLOAD_BYTES']
 CLASS_LABELS = ['Есть дифференцировка', 'Нет дифференцировки']
+MODEL_INPUT_SHAPE = [1, 299, 299, 3]
 
 init_db()
 
@@ -175,12 +176,61 @@ def _open_and_validate_image(raw: bytes) -> tuple[Image.Image, str]:
         ) from exc
 
 
+def _image_to_data_uri(image: Image.Image) -> str:
+    """Преобразует изображение в формат, который отображается во frontend."""
+    buffered_original = io.BytesIO()
+    image.save(buffered_original, format='JPEG', quality=95)
+    return (
+        'data:image/jpeg;base64,'
+        + base64.b64encode(buffered_original.getvalue()).decode('ascii')
+    )
+
+
+def _cached_prediction_response(
+    cached_prediction: dict,
+    image: Image.Image,
+    image_format: str,
+    filename: str,
+) -> dict:
+    """Формирует ответ API для результата, найденного в SQLite."""
+    return {
+        'success': True,
+        'cached': True,
+        'cache_message': 'Результат взят из базы данных по имени файла',
+        'predictions': cached_prediction['predictions'],
+        'processed_shape': MODEL_INPUT_SHAPE,
+        'original_image': _image_to_data_uri(image),
+        'image_format': image_format,
+        'predicted_class_index': cached_prediction['predicted_class_index'],
+        'predicted_class': cached_prediction['predicted_class'],
+        'confidence': cached_prediction['confidence'],
+        'processing_time_ms': cached_prediction['processing_time_ms'],
+        'history_id': cached_prediction['id'],
+        'expected_class': cached_prediction['expected_class'],
+        'is_correct': cached_prediction['is_correct'],
+        'filename': filename,
+    }
+
+
 @app.route('/predict', methods=['POST'])
 def predict():
     started_at = time.perf_counter()
     try:
         image_bytes, filename = _read_uploaded_image()
         image, image_format = _open_and_validate_image(image_bytes)
+
+        # Если файл с таким именем уже анализировался, повторно модель не
+        # запускаем: возвращаем сохранённый результат из SQLite.
+        if filename:
+            cached_prediction = find_prediction_by_filename(filename)
+            if cached_prediction is not None:
+                record_prediction(image_format, cached_prediction['predicted_class'])
+                return jsonify(_cached_prediction_response(
+                    cached_prediction,
+                    image,
+                    image_format,
+                    filename,
+                ))
 
         if model is None:
             return error_response('Модель ещё не загружена. Повторите запрос позже', 503)
@@ -216,18 +266,12 @@ def predict():
         )
         record_prediction(image_format, predicted_class)
 
-        buffered_original = io.BytesIO()
-        image.save(buffered_original, format='JPEG', quality=95)
-        original_image_data = (
-            'data:image/jpeg;base64,'
-            + base64.b64encode(buffered_original.getvalue()).decode('ascii')
-        )
-
         response_data = {
             'success': True,
+            'cached': False,
             'predictions': results,
             'processed_shape': list(processed_image.shape),
-            'original_image': original_image_data,
+            'original_image': _image_to_data_uri(image),
             'image_format': image_format,
             'predicted_class_index': predicted_class_index,
             'predicted_class': predicted_class,

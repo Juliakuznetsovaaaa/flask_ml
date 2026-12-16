@@ -99,6 +99,44 @@ def save_prediction(
         return int(cursor.lastrowid)
 
 
+def find_prediction_by_filename(filename: Optional[str]) -> Optional[dict[str, Any]]:
+    """Возвращает последний сохранённый результат для имени файла."""
+    if not filename:
+        return None
+
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT
+                id,
+                filename,
+                image_format,
+                predicted_class_index,
+                predicted_class,
+                confidence,
+                predictions_json,
+                processing_time_ms,
+                expected_class,
+                is_correct,
+                created_at
+            FROM predictions
+            WHERE filename = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (filename,),
+        ).fetchone()
+
+    if row is None:
+        return None
+
+    item = dict(row)
+    item['predictions'] = json.loads(item.pop('predictions_json'))
+    if item['is_correct'] is not None:
+        item['is_correct'] = bool(item['is_correct'])
+    return item
+
+
 def list_predictions(limit: int = 20) -> list[dict[str, Any]]:
     """Возвращает последние результаты, начиная с самых новых."""
     safe_limit = max(1, min(int(limit), 100))
