@@ -31,7 +31,7 @@ class TestBusinessLogic(unittest.TestCase):
         expected_rules = ['/static/<path:filename>', '/', '/health', '/predict', '/history']
         
         # Проверяем только основные endpoints
-        main_endpoints = ['/', '/health', '/predict', '/history']
+        main_endpoints = ['/', '/health', '/predict', '/history', '/database']
         for expected_rule in main_endpoints:
             with self.subTest(rule=expected_rule):
                 self.assertIn(expected_rule, rules)

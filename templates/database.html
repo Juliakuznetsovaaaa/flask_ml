@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>История базы данных</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='database.css') }}">
+</head>
+<body>
+    <main class="page-shell">
+        <header class="page-header">
+            <div class="eyebrow">SQLITE · PREDICTION HISTORY</div>
+            <h1>История анализа</h1>
+            <p class="lead">Все сохранённые результаты обработки изображений клеточных колоний в одной таблице.</p>
+            <div class="actions">
+                <a class="secondary-button" href="/">← Вернуться к анализу</a>
+                <button class="primary-button" id="refreshHistory" type="button">Обновить историю</button>
+            </div>
+        </header>
+
+        <section class="summary" aria-label="Сводка истории">
+            <article class="summary-card">
+                <span>Всего записей</span>
+                <strong id="totalCount">—</strong>
+            </article>
+            <article class="summary-card summary-card-success">
+                <span>Правильные ответы</span>
+                <strong id="correctCount">—</strong>
+            </article>
+            <article class="summary-card summary-card-danger">
+                <span>Ошибочные ответы</span>
+                <strong id="wrongCount">—</strong>
+            </article>
+        </section>
+
+        <div class="message" id="message" hidden></div>
+
+        <section class="history-card" aria-label="Таблица истории">
+            <div class="table-heading">
+                <div>
+                    <span class="eyebrow">DATABASE RECORDS</span>
+                    <h2>Записи предсказаний</h2>
+                </div>
+                <span class="muted" id="recordCount">Загрузка…</span>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Изображение</th>
+                            <th>Файл и дата</th>
+                            <th>Результат модели</th>
+                            <th>Эталон</th>
+                            <th>Проверка</th>
+                            <th>Вероятность</th>
+                            <th>Время</th>
+                        </tr>
+                    </thead>
+                    <tbody id="historyBody"></tbody>
+                </table>
+                <div class="empty-state" id="emptyState" hidden>История пока пуста.</div>
+            </div>
+        </section>
+    </main>
+    <script src="{{ url_for('static', filename='database.js') }}"></script>
+</body>
+</html>

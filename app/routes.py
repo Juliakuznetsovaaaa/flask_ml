@@ -16,7 +16,13 @@ import tensorflow as tf
 import numpy as np
 
 from app import app
-from app.database import find_prediction_by_filename, init_db, list_predictions, save_prediction
+from app.database import (
+    find_prediction_by_filename,
+    init_db,
+    list_predictions,
+    save_prediction,
+    update_prediction_preview,
+)
 from app.monitoring import record_prediction, set_model_loaded
 
 logger = logging.getLogger(__name__)
@@ -186,6 +192,18 @@ def _image_to_data_uri(image: Image.Image) -> str:
     )
 
 
+def _image_to_preview_data_uri(image: Image.Image) -> str:
+    """Создаёт компактную миниатюру для страницы истории базы данных."""
+    preview = image.copy()
+    preview.thumbnail((320, 320), Image.Resampling.LANCZOS)
+    buffered_preview = io.BytesIO()
+    preview.save(buffered_preview, format='JPEG', quality=82, optimize=True)
+    return (
+        'data:image/jpeg;base64,'
+        + base64.b64encode(buffered_preview.getvalue()).decode('ascii')
+    )
+
+
 def _cached_prediction_response(
     cached_prediction: dict,
     image: Image.Image,
@@ -224,6 +242,12 @@ def predict():
         if filename:
             cached_prediction = find_prediction_by_filename(filename)
             if cached_prediction is not None:
+                if not cached_prediction.get('preview_data'):
+                    cached_prediction['preview_data'] = _image_to_preview_data_uri(image)
+                    update_prediction_preview(
+                        cached_prediction['id'],
+                        cached_prediction['preview_data'],
+                    )
                 record_prediction(image_format, cached_prediction['predicted_class'])
                 return jsonify(_cached_prediction_response(
                     cached_prediction,
@@ -252,6 +276,7 @@ def predict():
             else None
         )
         processing_time_ms = round((time.perf_counter() - started_at) * 1000, 3)
+        preview_data = _image_to_preview_data_uri(image)
 
         history_id = save_prediction(
             filename=filename,
@@ -263,6 +288,7 @@ def predict():
             processing_time_ms=processing_time_ms,
             expected_class=expected_class,
             is_correct=is_correct,
+            preview_data=preview_data,
         )
         record_prediction(image_format, predicted_class)
 
@@ -293,6 +319,13 @@ def predict():
 @app.route('/')
 def index():
     return render_template('index.html')
+
+
+@app.route('/database')
+def database_page():
+    """Страница просмотра истории предсказаний из SQLite."""
+    return render_template('database.html')
+
 
 @app.route('/health')
 def health():

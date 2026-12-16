@@ -38,6 +38,7 @@ def init_db() -> None:
                 processing_time_ms REAL NOT NULL,
                 expected_class TEXT,
                 is_correct INTEGER,
+                preview_data TEXT,
                 created_at TEXT NOT NULL
             )
             """
@@ -49,6 +50,8 @@ def init_db() -> None:
             connection.execute('ALTER TABLE predictions ADD COLUMN expected_class TEXT')
         if 'is_correct' not in columns:
             connection.execute('ALTER TABLE predictions ADD COLUMN is_correct INTEGER')
+        if 'preview_data' not in columns:
+            connection.execute('ALTER TABLE predictions ADD COLUMN preview_data TEXT')
         connection.commit()
 
 
@@ -63,6 +66,7 @@ def save_prediction(
     processing_time_ms: float,
     expected_class: Optional[str],
     is_correct: Optional[bool],
+    preview_data: Optional[str] = None,
 ) -> int:
     """Сохраняет результат и возвращает идентификатор записи."""
     created_at = datetime.now(timezone.utc).isoformat()
@@ -79,8 +83,9 @@ def save_prediction(
                 processing_time_ms,
                 expected_class,
                 is_correct,
+                preview_data,
                 created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 filename,
@@ -92,6 +97,7 @@ def save_prediction(
                 processing_time_ms,
                 expected_class,
                 None if is_correct is None else int(is_correct),
+                preview_data,
                 created_at,
             ),
         )
@@ -118,6 +124,7 @@ def find_prediction_by_filename(filename: Optional[str]) -> Optional[dict[str, A
                 processing_time_ms,
                 expected_class,
                 is_correct,
+                preview_data,
                 created_at
             FROM predictions
             WHERE filename = ?
@@ -137,6 +144,16 @@ def find_prediction_by_filename(filename: Optional[str]) -> Optional[dict[str, A
     return item
 
 
+def update_prediction_preview(prediction_id: int, preview_data: str) -> None:
+    """Добавляет миниатюру к старой записи, созданной до появления этой функции."""
+    with get_connection() as connection:
+        connection.execute(
+            'UPDATE predictions SET preview_data = ? WHERE id = ?',
+            (preview_data, prediction_id),
+        )
+        connection.commit()
+
+
 def list_predictions(limit: int = 20) -> list[dict[str, Any]]:
     """Возвращает последние результаты, начиная с самых новых."""
     safe_limit = max(1, min(int(limit), 100))
@@ -154,6 +171,7 @@ def list_predictions(limit: int = 20) -> list[dict[str, Any]]:
                 processing_time_ms,
                 expected_class,
                 is_correct,
+                preview_data,
                 created_at
             FROM predictions
             ORDER BY id DESC
